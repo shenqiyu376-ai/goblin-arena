@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#090b10">
+<title>哥布林剑斗 · GOBLIN ARENA</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #090b10; color: #e8e4dc;
+               font-family: "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
+               touch-action: none; overscroll-behavior: none;
+               -webkit-user-select: none; user-select: none; }
+  #app { width: 100%; height: 100%; position: relative; }
+  canvas { display: block; width: 100%; height: 100%; }
+  #hud { position: absolute; inset: 0; pointer-events: none; }
+  .panel { position: absolute; background: rgba(12, 15, 22, .72); border: 1px solid rgba(214, 176, 106, .32);
+           border-radius: 10px; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+           box-shadow: 0 8px 28px rgba(0,0,0,.45); }
+  #stats { top: 18px; left: 18px; padding: 12px 16px; min-width: 240px; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 14px; font-size: 13px;
+         letter-spacing: .04em; color: #b9b4a8; margin-bottom: 7px; }
+  .row b { color: #f0d69c; font-size: 15px; font-weight: 700; }
+  .bar-bg { width: 100%; height: 10px; background: #241c1a; border-radius: 5px; overflow: hidden;
+            border: 1px solid rgba(255,255,255,.08); }
+  .bar-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #b9362b, #e86443);
+              transition: width .18s ease; }
+  #hint { bottom: 18px; left: 50%; transform: translateX(-50%); padding: 9px 18px; font-size: 13px;
+          color: #c9c2b2; white-space: nowrap; }
+  #hint kbd { background: #2b2a28; border: 1px solid #575046; border-radius: 4px; padding: 1px 6px;
+              margin: 0 3px; font-family: inherit; color: #f0d69c; font-size: 12px; }
+  #banner { position: absolute; top: 22%; left: 50%; transform: translateX(-50%);
+            font-size: 26px; font-weight: 800; letter-spacing: .18em; color: #f2dca8;
+            text-shadow: 0 2px 20px rgba(0,0,0,.9); opacity: 0; transition: opacity .3s; white-space: nowrap; }
+  #overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+             background: radial-gradient(circle at center, rgba(16,19,27,.62), rgba(5,6,10,.92)); }
+  #overlay.hidden { display: none; }
+  .card { text-align: center; padding: 40px 56px; border-radius: 16px;
+          background: rgba(14, 17, 24, .88); border: 1px solid rgba(214, 176, 106, .4);
+          box-shadow: 0 20px 70px rgba(0,0,0,.7); max-width: 520px; }
+  .card h1 { font-size: 34px; letter-spacing: .12em; color: #f4dfb0; margin-bottom: 6px; }
+  .card .sub { font-size: 12px; letter-spacing: .3em; color: #9c8d72; margin-bottom: 26px; }
+  .card p { font-size: 14px; line-height: 1.9; color: #c3bcae; margin-bottom: 24px; }
+  .card button { pointer-events: auto; cursor: pointer; font-family: inherit; font-size: 16px; font-weight: 700;
+                 letter-spacing: .1em; color: #1b140c; background: linear-gradient(180deg, #f0d69c, #c99b4e);
+                 border: none; border-radius: 8px; padding: 12px 36px; box-shadow: 0 6px 22px rgba(201,155,78,.35); }
+  .card button:hover { filter: brightness(1.08); }
+  #loading { font-size: 14px; color: #a89b82; letter-spacing: .1em; }
+  #damageFlash { position: absolute; inset: 0; pointer-events: none; background: rgba(190, 32, 24, .38); opacity: 0;
+                 transition: opacity .15s; }
+
+  /* ---------------- 触屏虚拟按键 ---------------- */
+  #touchControls { position: absolute; inset: 0; pointer-events: none; display: none; opacity: 0;
+                   transition: opacity .2s ease; }
+  body.touch #touchControls { display: block; }
+  body.touch.playing #touchControls { opacity: 1; }
+  body:not(.playing) #stickZone, body:not(.playing) #attackBtn { pointer-events: none; }
+  body.touch #hint { display: none; }
+  body.touch .card p { max-width: 15em; margin-left: auto; margin-right: auto; }
+
+  #stickZone {
+    position: absolute;
+    left: calc(20px + env(safe-area-inset-left));
+    bottom: calc(24px + env(safe-area-inset-bottom));
+    width: 152px; height: 152px;
+    pointer-events: auto; touch-action: none;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #stickBase {
+    width: 132px; height: 132px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(28,32,42,.62) 0%, rgba(12,15,22,.78) 100%);
+    border: 2px solid rgba(214,176,106,.42);
+    box-shadow: inset 0 0 22px rgba(0,0,0,.6), 0 6px 24px rgba(0,0,0,.45);
+    position: relative;
+  }
+  #stickBase::before {
+    content: ''; position: absolute; inset: 22px; border-radius: 50%;
+    border: 1px dashed rgba(214,176,106,.22);
+  }
+  #stickKnob {
+    position: absolute; left: 50%; top: 50%; width: 56px; height: 56px;
+    margin: -28px 0 0 -28px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #e8ca8e, #9d7438 72%, #5e4420);
+    border: 2px solid rgba(255,232,180,.65);
+    box-shadow: 0 4px 16px rgba(0,0,0,.65), inset 0 2px 6px rgba(255,255,255,.25);
+    will-change: transform;
+    transition: transform .06s linear;
+  }
+  #stickZone.active #stickBase { border-color: rgba(240,214,156,.8); }
+  #attackBtn {
+    position: absolute;
+    right: calc(24px + env(safe-area-inset-right));
+    bottom: calc(34px + env(safe-area-inset-bottom));
+    width: 100px; height: 100px; border-radius: 50%;
+    pointer-events: auto; touch-action: none;
+    border: 2px solid rgba(242,204,132,.78);
+    background: radial-gradient(circle at 40% 32%, #8c3628, #4b1b16 72%, #28100e);
+    box-shadow: 0 8px 26px rgba(0,0,0,.6), inset 0 2px 10px rgba(255,178,110,.28);
+    color: #f6e2b4; font-family: inherit; font-size: 15px; font-weight: 800; letter-spacing: .12em;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    transition: transform .07s ease, filter .07s ease;
+  }
+  #attackBtn svg { width: 32px; height: 32px; display: block; }
+  #attackBtn:active, #attackBtn.pressed { transform: scale(.9); filter: brightness(1.35); }
+  #attackBtn.cooling { opacity: .55; }
+  body.touch #stats { top: calc(12px + env(safe-area-inset-top)); left: calc(12px + env(safe-area-inset-left));
+                      min-width: 0; width: 186px; padding: 9px 12px; }
+  body.touch .row { font-size: 11px; gap: 8px; margin-bottom: 5px; }
+  body.touch .row b { font-size: 13px; }
+  body.touch .bar-bg { height: 8px; }
+  body.touch #banner { font-size: 20px; top: 18%; }
+
+  /* 小屏 / 横屏紧凑布局（覆盖荣耀等常见 Android 机型的竖屏与横屏） */
+  @media (max-width: 420px) {
+    .card { padding: 26px 22px; max-width: calc(100vw - 32px); }
+    .card h1 { font-size: 26px; }
+    .card .sub { font-size: 10px; margin-bottom: 18px; }
+    .card p { font-size: 13px; margin-bottom: 18px; }
+    .card button { font-size: 15px; padding: 11px 30px; }
+  }
+  @media (max-height: 480px) {
+    #stickZone { width: 118px; height: 118px; bottom: calc(10px + env(safe-area-inset-bottom));
+                 left: calc(14px + env(safe-area-inset-left)); }
+    #stickBase { width: 104px; height: 104px; }
+    #stickKnob { width: 44px; height: 44px; margin: -22px 0 0 -22px; }
+    #attackBtn { width: 78px; height: 78px; bottom: calc(14px + env(safe-area-inset-bottom));
+                 right: calc(16px + env(safe-area-inset-right)); font-size: 12px; }
+    #attackBtn svg { width: 24px; height: 24px; }
+    body.touch #stats { width: 164px; padding: 7px 10px; }
+    .card { padding: 16px 24px; }
+    .card .sub { margin-bottom: 10px; }
+    .card p { margin-bottom: 12px; }
+  }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="app">
+  <div id="hud">
+    <div id="stats" class="panel">
+      <div class="row"><span>生命</span><b id="hpText">100 / 100</b></div>
+      <div class="bar-bg"><div id="hpBar" class="bar-fill"></div></div>
+      <div class="row" style="margin-top:10px;margin-bottom:0"><span>第 <b id="waveText">1</b> 波</span><span>击杀 <b id="killText">0</b></span></div>
+    </div>
+    <div id="banner"></div>
+    <div id="hint" class="panel"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动 · <kbd>鼠标左键</kbd>/<kbd>空格</kbd> 挥剑 · 击退所有哥布林</div>
+    <div id="damageFlash"></div>
+  </div>
+  <div id="touchControls">
+    <div id="stickZone"><div id="stickBase"><div id="stickKnob"></div></div></div>
+    <button id="attackBtn" type="button" aria-label="挥剑">
+      <svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M24 3L29 3L29 8L14 23L9 18L24 3Z" fill="#f0d69c" stroke="#fff0c8" stroke-width="1"/>
+        <path d="M9 18L14 23L6 27L9 18Z" fill="#c99b4e"/>
+        <path d="M4 28L8 24" stroke="#f0d69c" stroke-width="2.4" stroke-linecap="round"/>
+      </svg>
+      <span>挥剑</span>
+    </button>
+  </div>
+  <div id="overlay">
+    <div class="card">
+      <h1>哥布林剑斗</h1>
+      <div class="sub">GOBLIN ARENA · 3D ACTION</div>
+      <p id="loading">正在加载 3D 模型与骨骼动画…</p>
+      <button id="startBtn" style="display:none">开始战斗</button>
+    </div>
+  </div>
+</div>
+<script type="module" src="./game.js"></script>
+</body>
+</html>
