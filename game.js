@@ -44,12 +44,41 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = PERF.shadows;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.35;
+renderer.toneMappingExposure = 1.20;
 app.insertBefore(renderer.domElement, app.firstChild);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x080a10);
 scene.fog = new THREE.FogExp2(0x080a10, 0.026);
+
+// 程序化轻量 IBL：无需外部 HDR，让 PBR 皮肤/氧化黄铜/角质在高光下有真实环境反射
+{
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color(0x262b34);
+  const panels = [
+    [0xfff0d8, 3.6, [-4, 5, 3], [6, 5]],
+    [0x9ab8e0, 1.9, [5, 3, -2], [5, 5]],
+    [0xffb878, 1.3, [0, 1.5, -5], [8, 3]],
+  ];
+  for (const [hex, gain, pos, scale] of panels) {
+    const m = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(hex).multiplyScalar(gain),
+        side: THREE.DoubleSide,
+      })
+    );
+    m.position.set(...pos);
+    m.scale.set(scale[0], scale[1], 1);
+    m.lookAt(0, 0, 0);
+    envScene.add(m);
+  }
+  const envRT = pmrem.fromScene(envScene, 0.04);
+  scene.environment = envRT.texture;
+  if ('environmentIntensity' in scene) scene.environmentIntensity = 0.48;
+  pmrem.dispose();
+}
 
 const isPortrait = () => innerHeight > innerWidth * 1.05;
 const cameraOffset = () => isPortrait() ? new THREE.Vector3(0, 7.2, 10.0) : new THREE.Vector3(0, 6.2, 9.0);
